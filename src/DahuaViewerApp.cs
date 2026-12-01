@@ -636,7 +636,7 @@ class MainForm : Form {
       }
 
       string userData = Path.Combine(_dataDir, "WebView2Profile");
-      var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --enable-features=PlatformHEVCDecoderSupport");
+      var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --enable-features=PlatformHEVCDecoderSupport --allow-loopback-in-peer-connection");
       var env = await CoreWebView2Environment.CreateAsync(null, userData, opts);
       await _webView.EnsureCoreWebView2Async(env);
 
@@ -661,7 +661,7 @@ class MainForm : Form {
       };
 
       _webViewReady = true;
-      _webView.CoreWebView2.Navigate("http://127.0.0.1:1984/?v=2.2");
+      _webView.CoreWebView2.Navigate("http://127.0.0.1:1984/?v=2.3");
     } catch (Exception ex) {
       if (!IsDisposed) MessageBox.Show(this, "Lỗi khởi động " + AppTitle + ": " + ex.Message,
         AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);

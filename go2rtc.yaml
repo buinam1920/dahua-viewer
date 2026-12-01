@@ -5,6 +5,14 @@ api:
 rtsp:
   listen: "127.0.0.1:8554"
 
+webrtc:
+  listen: "127.0.0.1:8555"
+  ice_servers: []
+  filters:
+    loopback: true
+  candidates:
+    - 127.0.0.1:8555
+
 log:
   level: info
   api: warn

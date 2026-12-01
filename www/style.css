@@ -150,6 +150,10 @@ html, body {
   background: rgba(255,255,255,0.16); color: #fff; cursor: pointer; border: none;
 }
 .tile-badge.hd { background: var(--accent); }
+.tile-stats {
+  font-size: 10px; font-family: Consolas, monospace; color: rgba(255,255,255,0.78);
+  text-shadow: 0 1px 2px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .tile-act {
   background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.18);
   color: #fff; border-radius: 4px; width: 24px; height: 22px; cursor: pointer;

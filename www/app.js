@@ -1,4 +1,4 @@
-import { Go2RtcPlayer } from './player.js?v=2.2';
+import { Go2RtcPlayer, clearWebRtcCache } from './player.js?v=2.3';
 
 const PROXY_BASE = 'http://127.0.0.1:1985';
 const STORAGE_KEY = 'dahua_viewer_cfg_v1';
@@ -181,6 +181,9 @@ async function connectDevice(newCfg) {
   }
 
   cfg = newCfg;
+  destroyLivePlayers();
+  stopPlayback();
+  clearWebRtcCache();
   pbDayCache.clear();
   pbOldestDate = null;
   pbOldestQueried = false;
@@ -323,18 +326,30 @@ function mountTilePlayer(entry) {
 
   entry.hdBtn.textContent = useHd ? 'HD' : 'SD';
   entry.hdBtn.classList.toggle('hd', useHd);
+  if (entry.statsEl) entry.statsEl.textContent = '';
   entry.status.classList.remove('hidden');
   entry.status.textContent = 'Đang kết nối…';
 
   entry.player = new Go2RtcPlayer(entry.video, srcName, {
     live: true,
+    onStats: (s) => {
+      if (!entry.statsEl) return;
+      const parts = [s.mode];
+      if (s.height) parts.push(`${s.height}p`);
+      if (s.fps) parts.push(`${s.fps}fps`);
+      if (s.bufferSec !== null) parts.push(`${s.bufferSec.toFixed(1)}s`);
+      if (s.dropped > 0) parts.push(`drop ${s.dropped}`);
+      entry.statsEl.textContent = parts.join(' · ');
+    },
     onState: (st, msg) => {
       if (st === 'playing') {
         entry.status.classList.add('hidden');
       } else if (st === 'connecting') {
+        if (entry.statsEl) entry.statsEl.textContent = '';
         entry.status.classList.remove('hidden');
         entry.status.textContent = 'Đang kết nối…';
       } else if (st === 'reconnecting') {
+        if (entry.statsEl) entry.statsEl.textContent = '';
         entry.status.classList.remove('hidden');
         entry.status.textContent = 'Đang kết nối lại…';
       } else if (st === 'auth_error') {
@@ -403,6 +418,9 @@ function renderLiveGrid() {
     hdBtn.className = 'tile-badge';
     hdBtn.title = 'Đổi luồng chính (HD) / luồng phụ (SD) chỉ riêng kênh này';
 
+    const statsEl = document.createElement('span');
+    statsEl.className = 'tile-stats';
+
     const muteBtn = document.createElement('button');
     muteBtn.className = 'tile-act';
     muteBtn.textContent = '🔇';
@@ -412,6 +430,7 @@ function renderLiveGrid() {
       video.muted = !video.muted;
       muteBtn.textContent = video.muted ? '🔇' : '🔊';
       muteBtn.classList.toggle('active', !video.muted);
+      if (entry.player) entry.player.setAudioEnabled(!video.muted);
     };
 
     const pbBtn = document.createElement('button');
@@ -439,7 +458,7 @@ function renderLiveGrid() {
 
     const sp = document.createElement('span');
     sp.className = 'spacer';
-    overlay.append(nameEl, hdBtn, sp, muteBtn, pbBtn, snapBtn, maxBtn);
+    overlay.append(nameEl, hdBtn, statsEl, sp, muteBtn, pbBtn, snapBtn, maxBtn);
 
     const corner = document.createElement('div');
     corner.className = 'tile-corner';
@@ -456,7 +475,7 @@ function renderLiveGrid() {
 
     grid.append(tile);
 
-    const entry = { cam, tile, video, status, hdBtn, muteBtn, player: null };
+    const entry = { cam, tile, video, status, hdBtn, statsEl, muteBtn, player: null };
     // Toggle HD/SD for ONLY this tile without resetting the other tiles
     hdBtn.onclick = (e) => {
       e.stopPropagation();
@@ -1183,6 +1202,8 @@ async function convertStreamsToH264(includeMain) {
     }
     if (txt) txt.textContent = 'Đang khởi động lại luồng trên đầu ghi…';
     await new Promise((r) => setTimeout(r, 1500));
+    destroyLivePlayers();
+    clearWebRtcCache();
     await registerAllLiveStreams();
     $('codec-banner')?.classList.add('hidden');
     if (txt) txt.textContent = defaultTxt;

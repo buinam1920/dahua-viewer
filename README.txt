@@ -1,4 +1,4 @@
-RECORDER VIEWER v2.2
+RECORDER VIEWER v2.3
 Hướng dẫn cho Windows 10/11 64-bit
 
 MỞ LẦN ĐẦU
