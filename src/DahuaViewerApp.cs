@@ -147,9 +147,29 @@ static class NativeWin {
 }
 
 class DahuaProxy : IDisposable {
+  private class PendingDownload {
+    public string Scheme;
+    public string Host;
+    public int Port;
+    public string User;
+    public string Pass;
+    public string Uri;
+    public string Filename;
+    public DateTime ExpiresAt;
+  }
+
+  private class DownloadStatus {
+    public string State; // pending, streaming, done, error
+    public string Error;
+    public long Bytes;
+    public DateTime ExpiresAt;
+  }
+
   private readonly HttpListener _listener = new HttpListener();
   private readonly string _token;
   private readonly ConcurrentDictionary<string, CredentialCache> _credCaches = new ConcurrentDictionary<string, CredentialCache>();
+  private readonly ConcurrentDictionary<string, PendingDownload> _pendingDownloads = new ConcurrentDictionary<string, PendingDownload>();
+  private readonly ConcurrentDictionary<string, DownloadStatus> _downloadStatuses = new ConcurrentDictionary<string, DownloadStatus>();
   private volatile bool _running;
 
   public string Token { get { return _token; } }
@@ -249,6 +269,193 @@ class DahuaProxy : IDisposable {
     return res.Length == 0 ? "clip.dav" : res;
   }
 
+  private static void WriteNoContent(HttpListenerResponse res) {
+    try {
+      res.StatusCode = 204;
+      res.Headers["Cache-Control"] = "no-store";
+      res.OutputStream.Close();
+    } catch {
+      try { res.Abort(); } catch { }
+    }
+  }
+
+  private static string ReadBodyBounded(Stream stream, int maxBytes) {
+    byte[] buf = new byte[4096];
+    using (var ms = new MemoryStream()) {
+      int total = 0;
+      int read;
+      while ((read = stream.Read(buf, 0, buf.Length)) > 0) {
+        total += read;
+        if (total > maxBytes) throw new InvalidOperationException("Request body too large");
+        ms.Write(buf, 0, read);
+      }
+      return Encoding.UTF8.GetString(ms.ToArray());
+    }
+  }
+
+  private static string ReadStreamSnippet(Stream stream, int maxBytes) {
+    if (stream == null) return "";
+    byte[] buf = new byte[Math.Min(maxBytes, 4096)];
+    using (var ms = new MemoryStream()) {
+      int total = 0;
+      int read;
+      while (total < maxBytes && (read = stream.Read(buf, 0, Math.Min(buf.Length, maxBytes - total))) > 0) {
+        ms.Write(buf, 0, read);
+        total += read;
+      }
+      return Encoding.UTF8.GetString(ms.ToArray()).Trim();
+    }
+  }
+
+  private void SetDownloadStatus(string id, string state, string error, long bytes) {
+    if (string.IsNullOrEmpty(id)) return;
+    if (_downloadStatuses.Count > 32) PruneExpiredDownloads();
+    _downloadStatuses[id] = new DownloadStatus {
+      State = state,
+      Error = error ?? "",
+      Bytes = bytes,
+      ExpiresAt = DateTime.UtcNow.AddSeconds(180)
+    };
+  }
+
+  private void StreamDownload(HttpListenerRequest req, HttpListenerResponse res, PendingDownload job, string statusId, bool cancelNavOnError) {
+    string targetUrl = job.Scheme + "://" + job.Host + ":" + job.Port + job.Uri;
+    bool headersSent = false;
+    long totalBytes = 0;
+    try {
+      var webReq = (HttpWebRequest)WebRequest.Create(targetUrl);
+      webReq.Method = "GET";
+      webReq.Timeout = 20000;
+      webReq.ReadWriteTimeout = 60000;
+      webReq.KeepAlive = false;
+      webReq.AllowAutoRedirect = false;
+      webReq.Credentials = GetCredentialCache(job.Scheme, job.Host, job.Port, job.User, job.Pass);
+      webReq.PreAuthenticate = true;
+
+      using (var webRes = (HttpWebResponse)webReq.GetResponse())
+      using (var srcStream = webRes.GetResponseStream()) {
+        if ((int)webRes.StatusCode < 200 || (int)webRes.StatusCode >= 300 || srcStream == null) {
+          string msg = "Đầu ghi trả về HTTP " + (int)webRes.StatusCode;
+          SetDownloadStatus(statusId, "error", msg, 0);
+          if (cancelNavOnError) WriteNoContent(res);
+          else WriteJson(req, res, (int)webRes.StatusCode, new Dictionary<string, object> { { "ok", false }, { "error", msg } });
+          return;
+        }
+
+        // Read first chunk BEFORE committing response headers so empty/error clips never save 0-byte files or navigate the viewer
+        byte[] buffer = new byte[65536];
+        int firstRead = srcStream.Read(buffer, 0, buffer.Length);
+        if (firstRead <= 0) {
+          string msg = "Đầu ghi trả về file rỗng (không có bản ghi trong khoảng này)";
+          SetDownloadStatus(statusId, "error", msg, 0);
+          if (cancelNavOnError) WriteNoContent(res);
+          else WriteJson(req, res, 404, new Dictionary<string, object> { { "ok", false }, { "error", msg } });
+          return;
+        }
+
+        string ctype = webRes.ContentType ?? "";
+        if (firstRead < 1024 && ctype.IndexOf("text/", StringComparison.OrdinalIgnoreCase) >= 0) {
+          string preview = Encoding.UTF8.GetString(buffer, 0, firstRead).Trim();
+          if (preview.StartsWith("Error", StringComparison.OrdinalIgnoreCase)) {
+            SetDownloadStatus(statusId, "error", preview, 0);
+            if (cancelNavOnError) WriteNoContent(res);
+            else WriteJson(req, res, 502, new Dictionary<string, object> { { "ok", false }, { "error", preview } });
+            return;
+          }
+        }
+
+        res.StatusCode = 200;
+        ApplyCors(req, res);
+        res.Headers["Cache-Control"] = "no-store";
+        res.ContentType = "application/octet-stream";
+        res.Headers["Content-Disposition"] = "attachment; filename=\"" + SanitizeFileName(job.Filename) + "\"";
+        if (webRes.ContentLength > 0) res.ContentLength64 = webRes.ContentLength;
+
+        headersSent = true;
+        SetDownloadStatus(statusId, "streaming", "", firstRead);
+        res.OutputStream.Write(buffer, 0, firstRead);
+        totalBytes = firstRead;
+
+        int read;
+        while ((read = srcStream.Read(buffer, 0, buffer.Length)) > 0) {
+          res.OutputStream.Write(buffer, 0, read);
+          totalBytes += read;
+        }
+        res.OutputStream.Close();
+        SetDownloadStatus(statusId, "done", "", totalBytes);
+      }
+    } catch (WebException wex) {
+      int statusCode = 502;
+      string errBody = wex.Message;
+      var hr = wex.Response as HttpWebResponse;
+      if (hr != null) {
+        statusCode = (int)hr.StatusCode;
+        try { errBody = ReadStreamSnippet(hr.GetResponseStream(), 512); } catch { }
+        if (string.IsNullOrEmpty(errBody)) errBody = "HTTP " + statusCode;
+      }
+      SetDownloadStatus(statusId, "error", errBody, totalBytes);
+      if (headersSent) {
+        try { res.Abort(); } catch { }
+      } else if (cancelNavOnError) {
+        WriteNoContent(res);
+      } else {
+        WriteJson(req, res, statusCode, new Dictionary<string, object> { { "ok", false }, { "status", statusCode }, { "error", errBody } });
+      }
+    } catch (Exception ex) {
+      SetDownloadStatus(statusId, "error", ex.Message, totalBytes);
+      if (headersSent) {
+        try { res.Abort(); } catch { }
+      } else if (cancelNavOnError) {
+        WriteNoContent(res);
+      } else {
+        WriteJson(req, res, 500, new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } });
+      }
+    }
+  }
+
+  private void PruneExpiredDownloads() {
+    DateTime now = DateTime.UtcNow;
+    foreach (var kv in _pendingDownloads) {
+      if (kv.Value.ExpiresAt < now) {
+        PendingDownload _;
+        _pendingDownloads.TryRemove(kv.Key, out _);
+      }
+    }
+    foreach (var kv in _downloadStatuses) {
+      if (kv.Value.ExpiresAt < now) {
+        DownloadStatus _;
+        _downloadStatuses.TryRemove(kv.Key, out _);
+      }
+    }
+  }
+
+  private static bool IsSafeHost(string host) {
+    if (string.IsNullOrWhiteSpace(host) || host.Length > 253) return false;
+    foreach (char c in host) {
+      if (!(char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == ':')) return false;
+    }
+    return true;
+  }
+
+  private PendingDownload ParseDownloadJob(Dictionary<string, object> payload) {
+    if (payload == null) throw new ArgumentException("Invalid payload");
+    string scheme = payload.ContainsKey("scheme") && payload["scheme"] != null ? payload["scheme"].ToString() : "http";
+    if (scheme != "http" && scheme != "https") scheme = "http";
+    string host = payload.ContainsKey("host") && payload["host"] != null ? payload["host"].ToString().Trim() : "";
+    if (!IsSafeHost(host)) throw new ArgumentException("Invalid host");
+    int port = payload.ContainsKey("port") && payload["port"] != null ? Convert.ToInt32(payload["port"]) : 80;
+    if (port < 1 || port > 65535) throw new ArgumentException("Invalid port");
+    string user = payload.ContainsKey("user") && payload["user"] != null ? payload["user"].ToString() : "";
+    string pass = payload.ContainsKey("pass") && payload["pass"] != null ? payload["pass"].ToString() : "";
+    string uri = payload.ContainsKey("uri") && payload["uri"] != null ? payload["uri"].ToString() : "";
+    string filename = payload.ContainsKey("filename") && payload["filename"] != null ? payload["filename"].ToString() : "clip.dav";
+    if (!uri.StartsWith("/")) uri = "/" + uri;
+    return new PendingDownload {
+      Scheme = scheme, Host = host, Port = port, User = user, Pass = pass,
+      Uri = uri, Filename = filename, ExpiresAt = DateTime.UtcNow.AddSeconds(60)
+    };
+  }
+
   private void Handle(HttpListenerContext ctx) {
     var req = ctx.Request;
     var res = ctx.Response;
@@ -270,18 +477,30 @@ class DahuaProxy : IDisposable {
         return;
       }
 
-      // Authenticate local app token
+      // One-time capability-authenticated streaming download (never puts session token in URL;
+      // returns 204 No Content on error so WebView2 never navigates the viewer to an error page)
+      if (req.Url.AbsolutePath == "/download-stream" && req.HttpMethod == "GET") {
+        PruneExpiredDownloads();
+        string id = req.QueryString["id"];
+        PendingDownload job;
+        if (string.IsNullOrEmpty(id) || !_pendingDownloads.TryRemove(id, out job) || job.ExpiresAt < DateTime.UtcNow) {
+          SetDownloadStatus(id, "error", "Liên kết tải đã hết hạn hoặc không hợp lệ", 0);
+          WriteNoContent(res);
+          return;
+        }
+        StreamDownload(req, res, job, id, true);
+        return;
+      }
+
+      // Authenticate local app token (header-only for API endpoints)
       string headerTok = req.Headers["X-Dahua-Token"];
-      string queryTok = req.QueryString["token"];
-      if (!string.Equals(headerTok, _token, StringComparison.Ordinal) &&
-          !string.Equals(queryTok, _token, StringComparison.Ordinal)) {
+      if (!string.Equals(headerTok, _token, StringComparison.Ordinal)) {
         WriteJson(req, res, 403, new Dictionary<string, object> { { "ok", false }, { "error", "Invalid local token" } });
         return;
       }
 
       if (req.Url.AbsolutePath == "/cgi" && req.HttpMethod == "POST") {
-        string bodyText;
-        using (var sr = new StreamReader(req.InputStream, Encoding.UTF8)) bodyText = sr.ReadToEnd();
+        string bodyText = ReadBodyBounded(req.InputStream, 65536);
         var payload = NewJson().Deserialize<Dictionary<string, object>>(bodyText);
 
         string scheme = payload.ContainsKey("scheme") && payload["scheme"] != null ? payload["scheme"].ToString() : "http";
@@ -308,6 +527,7 @@ class DahuaProxy : IDisposable {
           webReq.Timeout = timeoutMs;
           webReq.ReadWriteTimeout = timeoutMs;
           webReq.KeepAlive = false;
+          webReq.AllowAutoRedirect = false;
           webReq.Credentials = GetCredentialCache(scheme, host, port, user, pass);
           webReq.PreAuthenticate = true;
 
@@ -333,62 +553,63 @@ class DahuaProxy : IDisposable {
         return;
       }
 
-      // Streaming binary download endpoint for Dahua clip export (.dav)
-      if (req.Url.AbsolutePath == "/download" && req.HttpMethod == "POST") {
-        string bodyText;
-        using (var sr = new StreamReader(req.InputStream, Encoding.UTF8)) bodyText = sr.ReadToEnd();
-        var payload = NewJson().Deserialize<Dictionary<string, object>>(bodyText);
-
-        string scheme = payload.ContainsKey("scheme") && payload["scheme"] != null ? payload["scheme"].ToString() : "http";
-        if (scheme != "http" && scheme != "https") scheme = "http";
-        string host = payload["host"].ToString().Trim();
-        int port = payload.ContainsKey("port") && payload["port"] != null ? Convert.ToInt32(payload["port"]) : 80;
-        string user = payload.ContainsKey("user") && payload["user"] != null ? payload["user"].ToString() : "";
-        string pass = payload.ContainsKey("pass") && payload["pass"] != null ? payload["pass"].ToString() : "";
-        string uri = payload["uri"].ToString();
-        string filename = payload.ContainsKey("filename") && payload["filename"] != null ? payload["filename"].ToString() : "clip.dav";
-        if (!uri.StartsWith("/")) uri = "/" + uri;
-
-        if (!IsSafeCgiUri(uri)) {
+      // Prepare one-time streaming download handle (keeps credentials & session token out of URL)
+      if (req.Url.AbsolutePath == "/download-prepare" && req.HttpMethod == "POST") {
+        PruneExpiredDownloads();
+        if (_pendingDownloads.Count >= 16) {
+          WriteJson(req, res, 429, new Dictionary<string, object> { { "ok", false }, { "error", "Quá nhiều yêu cầu tải cùng lúc" } });
+          return;
+        }
+        string bodyText = ReadBodyBounded(req.InputStream, 65536);
+        PendingDownload job;
+        try {
+          var payload = NewJson().Deserialize<Dictionary<string, object>>(bodyText);
+          job = ParseDownloadJob(payload);
+        } catch (Exception ex) {
+          WriteJson(req, res, 400, new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } });
+          return;
+        }
+        if (!IsSafeCgiUri(job.Uri)) {
           WriteJson(req, res, 400, new Dictionary<string, object> { { "ok", false }, { "error", "Only /cgi-bin/ paths are allowed" } });
           return;
         }
+        string id = Guid.NewGuid().ToString("N");
+        _pendingDownloads[id] = job;
+        SetDownloadStatus(id, "pending", "", 0);
+        WriteJson(req, res, 200, new Dictionary<string, object> { { "ok", true }, { "id", id } });
+        return;
+      }
 
-        string targetUrl = scheme + "://" + host + ":" + port + uri;
-        try {
-          var webReq = (HttpWebRequest)WebRequest.Create(targetUrl);
-          webReq.Method = "GET";
-          webReq.Timeout = 20000;
-          webReq.ReadWriteTimeout = 60000;
-          webReq.KeepAlive = false;
-          webReq.Credentials = GetCredentialCache(scheme, host, port, user, pass);
-          webReq.PreAuthenticate = true;
-
-          using (var webRes = (HttpWebResponse)webReq.GetResponse())
-          using (var srcStream = webRes.GetResponseStream()) {
-            res.StatusCode = 200;
-            ApplyCors(req, res);
-            res.ContentType = "application/octet-stream";
-            res.Headers["Content-Disposition"] = "attachment; filename=\"" + SanitizeFileName(filename) + "\"";
-            if (webRes.ContentLength > 0) res.ContentLength64 = webRes.ContentLength;
-
-            byte[] buffer = new byte[65536];
-            int read;
-            while ((read = srcStream.Read(buffer, 0, buffer.Length)) > 0) {
-              res.OutputStream.Write(buffer, 0, read);
-            }
-            res.OutputStream.Close();
-          }
-        } catch (WebException wex) {
-          int statusCode = 502;
-          string errBody = wex.Message;
-          var hr = wex.Response as HttpWebResponse;
-          if (hr != null) {
-            statusCode = (int)hr.StatusCode;
-            try { using (var sr = new StreamReader(hr.GetResponseStream(), Encoding.UTF8)) errBody = sr.ReadToEnd(); } catch { }
-          }
-          WriteJson(req, res, statusCode, new Dictionary<string, object> { { "ok", false }, { "status", statusCode }, { "error", errBody } });
+      // Query streaming download status/error for UI feedback
+      if (req.Url.AbsolutePath == "/download-status" && req.HttpMethod == "GET") {
+        string id = req.QueryString["id"];
+        DownloadStatus st;
+        if (string.IsNullOrEmpty(id) || !_downloadStatuses.TryGetValue(id, out st)) {
+          WriteJson(req, res, 404, new Dictionary<string, object> { { "ok", false }, { "error", "Unknown download id" } });
+          return;
         }
+        WriteJson(req, res, 200, new Dictionary<string, object> {
+          { "ok", true }, { "state", st.State }, { "error", st.Error }, { "bytes", st.Bytes }
+        });
+        return;
+      }
+
+      // Legacy POST streaming binary download endpoint for Dahua clip export (.dav)
+      if (req.Url.AbsolutePath == "/download" && req.HttpMethod == "POST") {
+        string bodyText = ReadBodyBounded(req.InputStream, 65536);
+        PendingDownload job;
+        try {
+          var payload = NewJson().Deserialize<Dictionary<string, object>>(bodyText);
+          job = ParseDownloadJob(payload);
+        } catch (Exception ex) {
+          WriteJson(req, res, 400, new Dictionary<string, object> { { "ok", false }, { "error", ex.Message } });
+          return;
+        }
+        if (!IsSafeCgiUri(job.Uri)) {
+          WriteJson(req, res, 400, new Dictionary<string, object> { { "ok", false }, { "error", "Only /cgi-bin/ paths are allowed" } });
+          return;
+        }
+        StreamDownload(req, res, job, null, false);
         return;
       }
 
@@ -636,14 +857,14 @@ class MainForm : Form {
       }
 
       string userData = Path.Combine(_dataDir, "WebView2Profile");
-      var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --enable-features=PlatformHEVCDecoderSupport --allow-loopback-in-peer-connection");
+      var opts = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --enable-features=PlatformHEVCDecoderSupport,WebRtcAllowH265Receive --allow-loopback-in-peer-connection");
       var env = await CoreWebView2Environment.CreateAsync(null, userData, opts);
       await _webView.EnsureCoreWebView2Async(env);
 
       _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
       _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
       await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
-        "window.__DAHUA_PROXY_TOKEN__ = '" + _proxy.Token + "';"
+        "if (window.top === window && (location.origin === 'http://127.0.0.1:1984' || location.origin === 'http://localhost:1984')) { window.__DAHUA_PROXY_TOKEN__ = '" + _proxy.Token + "'; }"
       );
 
       _webView.CoreWebView2.ContainsFullScreenElementChanged += (s, e) => {
@@ -661,7 +882,7 @@ class MainForm : Form {
       };
 
       _webViewReady = true;
-      _webView.CoreWebView2.Navigate("http://127.0.0.1:1984/?v=2.3");
+      _webView.CoreWebView2.Navigate("http://127.0.0.1:1984/?v=2.4");
     } catch (Exception ex) {
       if (!IsDisposed) MessageBox.Show(this, "Lỗi khởi động " + AppTitle + ": " + ex.Message,
         AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);

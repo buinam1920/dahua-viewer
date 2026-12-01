@@ -6,21 +6,30 @@
   <title>Recorder Viewer</title>
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=2.3" />
+  <link rel="stylesheet" href="style.css?v=2.4" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <button id="btn-sidebar" class="icon-btn" title="Ẩn/hiện danh sách camera (B)">☰</button>
+      <button id="btn-sidebar" class="icon-btn" title="Ẩn/hiện danh sách camera (B)" aria-label="Sidebar">
+        <svg class="ico" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+      </button>
       <div class="brand"><span class="brand-dot"></span><span>Recorder Viewer</span></div>
       <nav class="tabs">
         <button class="tab-btn active" data-tab="live">Xem trực tiếp</button>
         <button class="tab-btn" data-tab="playback">Xem lại</button>
       </nav>
       <div class="spacer"></div>
-      <span id="dev-pill" class="dev-pill">Chưa kết nối</span>
-      <button id="btn-hotkeys" class="icon-btn" title="Phím tắt (?)">?</button>
-      <button id="btn-settings" class="icon-btn" title="Cài đặt đầu ghi">⚙</button>
+      <button id="dev-pill" class="dev-pill" type="button" title="Bấm để mở cài đặt đầu ghi">
+        <span id="dev-dot" class="dev-dot"></span>
+        <span id="dev-pill-text">Chưa kết nối</span>
+      </button>
+      <button id="btn-hotkeys" class="icon-btn" title="Phím tắt (?)" aria-label="Phím tắt">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.6"/><circle cx="12" cy="17.2" r=".7" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button id="btn-settings" class="icon-btn" title="Cài đặt đầu ghi" aria-label="Cài đặt">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
     </header>
 
     <div class="body">
@@ -30,7 +39,7 @@
         </div>
         <div class="sb-group">
           <span id="sb-dev-name">Đầu ghi</span>
-          <span id="sb-cam-count">0</span>
+          <span id="sb-cam-count" class="sb-count">0</span>
         </div>
         <div id="cam-list" class="cam-list"></div>
       </aside>
@@ -51,17 +60,25 @@
           <button id="btn-fit" class="icon-btn" title="Chuyển tỉ lệ khung hình (Fill / Fit)">Fit</button>
           <button id="btn-global-hd" class="icon-btn" title="Đổi luồng lưới SD / HD">SD</button>
           <div class="pager">
-            <button id="btn-prev-page" class="icon-btn" title="Trang trước (←)">‹</button>
+            <button id="btn-prev-page" class="icon-btn" title="Trang trước (←)" aria-label="Trang trước">
+              <svg class="ico" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
             <span id="pager-label" class="pager-label">1 / 1</span>
-            <button id="btn-next-page" class="icon-btn" title="Trang sau (→)">›</button>
+            <button id="btn-next-page" class="icon-btn" title="Trang sau (→)" aria-label="Trang sau">
+              <svg class="ico" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
           </div>
           <div class="layout-btns">
-            <button class="lay-btn" data-layout="1" title="1 khung (phím 1)">1</button>
+            <button class="lay-btn" data-layout="1" title="1 khung HD (phím 1)">1</button>
             <button class="lay-btn active" data-layout="4" title="4 khung (phím 4)">4</button>
+            <button class="lay-btn" data-layout="6" title="1 khung chính HD + 5 khung phụ SD (phím 6)">1+5</button>
             <button class="lay-btn" data-layout="9" title="9 khung (phím 9)">9</button>
             <button class="lay-btn" data-layout="16" title="16 khung (phím 0)">16</button>
           </div>
-          <button id="btn-fullscreen" class="icon-btn" title="Toàn màn hình (F)">⤢ Toàn màn hình</button>
+          <button id="btn-fullscreen" class="icon-btn" title="Toàn màn hình (F)">
+            <svg class="ico" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            <span>Toàn màn hình</span>
+          </button>
         </div>
       </main>
 
@@ -69,76 +86,107 @@
       <main id="view-playback" class="workspace hidden">
         <div class="pb-wrap">
           <div class="pb-body">
-            <div class="pb-stage">
+            <div id="pb-stage" class="pb-stage">
               <video id="pb-video" playsinline muted autoplay></video>
               <div id="pb-status" class="tile-status">Chọn camera và ngày rồi bấm lên thanh thời gian để xem lại</div>
               <div id="pb-clock" class="pb-clock">--:--:--</div>
+              <button id="pb-zoom-pill" class="zoom-pill hidden" type="button" title="Bấm để đặt lại thu phóng (1×)">1.0× ✕</button>
             </div>
             <aside id="pb-drawer" class="pb-drawer hidden">
               <div class="drawer-head">
                 <span>Đoạn ghi (<span id="pb-seg-count">0</span>)</span>
-                <button id="pb-drawer-close" class="icon-btn" title="Đóng">✕</button>
+                <button id="pb-drawer-close" class="icon-btn" title="Đóng" aria-label="Đóng">
+                  <svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
               </div>
               <div id="pb-seg-list" class="seg-list"></div>
             </aside>
           </div>
 
           <div class="pb-controls">
-            <div class="pb-row">
+            <div class="pb-row pb-row-top">
               <select id="pb-camera" title="Chọn camera"></select>
               <div class="date-nav">
-                <button id="pb-prev-day" class="pb-btn" title="Ngày trước">‹</button>
+                <button id="pb-prev-day" class="pb-btn ico-only" title="Ngày trước" aria-label="Ngày trước">
+                  <svg class="ico" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
                 <input id="pb-date" type="date" />
-                <button id="pb-next-day" class="pb-btn" title="Ngày sau">›</button>
+                <button id="pb-next-day" class="pb-btn ico-only" title="Ngày sau" aria-label="Ngày sau">
+                  <svg class="ico" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
                 <button id="pb-today" class="pb-btn" title="Về hôm nay">Hôm nay</button>
               </div>
               <button id="pb-load" class="pb-btn primary">Tải lịch sử</button>
               <button id="pb-oldest" class="pb-btn ghost hidden" title="Nhảy tới ngày có bản ghi cũ nhất"></button>
               <span id="pb-info" class="pb-info"></span>
               <div class="spacer"></div>
-              <div class="zoom-group" title="Phóng to thanh thời gian (hoặc cuộn chuột)">
+              <div class="tl-legend" title="Màu trên thanh thời gian">
+                <span class="leg-item"><i class="leg-dot rec"></i>Ghi</span>
+                <span class="leg-item"><i class="leg-dot mot"></i>Motion</span>
+                <span class="leg-item"><i class="leg-dot buf"></i>Đệm sẵn</span>
+              </div>
+              <div class="zoom-group" title="Phóng to thanh thời gian (hoặc cuộn chuột trên timeline)">
                 <button class="zoom-btn active" data-zoom="24">24h</button>
                 <button class="zoom-btn" data-zoom="6">6h</button>
                 <button class="zoom-btn" data-zoom="1">1h</button>
                 <button class="zoom-btn" data-zoom="0.1667">10m</button>
               </div>
-              <button id="pb-clips-btn" class="pb-btn" title="Mở danh sách đoạn ghi">Danh sách</button>
+              <button id="pb-clips-btn" class="pb-btn" title="Mở danh sách đoạn ghi">
+                <svg class="ico" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1" fill="currentColor" stroke="none"/></svg>
+                <span>Danh sách</span>
+              </button>
             </div>
 
-            <div class="pb-row">
-              <button id="pb-back60" class="pb-btn" title="-1 phút">−1m</button>
-              <button id="pb-back10" class="pb-btn" title="-10 giây (←)">−10s</button>
-              <button id="pb-toggle" class="pb-btn primary" title="Phát / Tạm dừng (Space)">⏯</button>
-              <button id="pb-fwd10" class="pb-btn" title="+10 giây (→)">+10s</button>
-              <button id="pb-fwd60" class="pb-btn" title="+1 phút">+1m</button>
-
-              <span class="pb-sep"></span>
-              <button id="pb-prev-seg" class="pb-btn" title="Đoạn ghi trước">⏮ Đoạn</button>
-              <button id="pb-next-seg" class="pb-btn" title="Đoạn ghi sau">Đoạn ⏭</button>
-              <button id="pb-prev-motion" class="pb-btn warn" title="Sự kiện chuyển động trước">◀ Motion</button>
-              <button id="pb-next-motion" class="pb-btn warn" title="Sự kiện chuyển động sau">Motion ▶</button>
-
-              <span class="pb-sep"></span>
+            <div class="pb-row pb-row-transport">
               <div class="jump-group">
                 <input id="pb-jump-time" type="time" step="1" value="08:00:00" title="Nhập giờ chính xác" />
                 <button id="pb-jump-btn" class="pb-btn">Đi</button>
               </div>
 
-              <div class="spacer"></div>
-              <button id="pb-mute" class="pb-btn" title="Bật / tắt âm thanh">🔇</button>
-              <button id="pb-snap" class="pb-btn" title="Chụp ảnh màn hình">📷</button>
-              <div class="export-group">
-                <select id="pb-export-mins" title="Độ dài đoạn clip cần tải">
-                  <option value="1">1 phút</option>
-                  <option value="5" selected>5 phút</option>
-                  <option value="10">10 phút</option>
-                  <option value="20">20 phút</option>
+              <div class="pb-center-group">
+                <button id="pb-back60" class="pb-btn" title="-1 phút">−1m</button>
+                <button id="pb-back10" class="pb-btn" title="-10 giây (←)">−10s</button>
+                <button id="pb-toggle" class="pb-btn primary play-btn" title="Phát / Tạm dừng (Space)" aria-label="Phát / Tạm dừng">
+                  <svg class="ico" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>
+                </button>
+                <button id="pb-fwd10" class="pb-btn" title="+10 giây (→)">+10s</button>
+                <button id="pb-fwd60" class="pb-btn" title="+1 phút">+1m</button>
+                <select id="pb-speed" class="pb-speed" title="Tốc độ phát">
+                  <option value="0.5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="2">2×</option>
+                  <option value="4">4×</option>
                 </select>
-                <button id="pb-download" class="pb-btn primary" title="Tải đoạn clip .dav từ mốc đang xem">⬇ Tải clip</button>
+                <span class="pb-sep"></span>
+                <button id="pb-prev-seg" class="pb-btn" title="Đoạn ghi trước">‹ Đoạn</button>
+                <button id="pb-next-seg" class="pb-btn" title="Đoạn ghi sau">Đoạn ›</button>
+                <button id="pb-prev-motion" class="pb-btn warn" title="Sự kiện chuyển động trước">‹ Motion</button>
+                <button id="pb-next-motion" class="pb-btn warn" title="Sự kiện chuyển động sau">Motion ›</button>
+              </div>
+
+              <div class="pb-tools-group">
+                <button id="pb-mute" class="pb-btn ico-only" title="Bật / tắt âm thanh" aria-label="Âm thanh">
+                  <svg class="ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+                </button>
+                <button id="pb-snap" class="pb-btn ico-only" title="Chụp ảnh màn hình" aria-label="Chụp ảnh">
+                  <svg class="ico" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                </button>
+                <div class="export-group">
+                  <select id="pb-export-mins" title="Độ dài đoạn clip cần tải">
+                    <option value="1">1 phút</option>
+                    <option value="5" selected>5 phút</option>
+                    <option value="10">10 phút</option>
+                    <option value="20">20 phút</option>
+                  </select>
+                  <button id="pb-download" class="pb-btn primary" title="Tải đoạn clip .dav trực tiếp (không tốn RAM)">
+                    <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>Tải clip</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div id="timeline-wrap" class="timeline-wrap" title="Click để tua, kéo hoặc lăn chuột để di chuyển khi đang phóng to">
+            <div id="timeline-wrap" class="timeline-wrap" title="Click để tua · Cuộn chuột để phóng to/thu nhỏ tại con trỏ · Kéo để di chuyển khi đang phóng to">
               <canvas id="timeline-canvas" class="timeline-canvas"></canvas>
               <div id="timeline-tip" class="timeline-tip hidden">00:00:00</div>
             </div>
@@ -147,6 +195,9 @@
       </main>
     </div>
   </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
   <!-- Settings / Login Modal -->
   <div id="modal-settings" class="modal-bg hidden">
@@ -198,15 +249,17 @@
   <!-- Hotkeys Modal -->
   <div id="modal-hotkeys" class="modal-bg hidden">
     <div class="modal-card">
-      <h2>Phím tắt</h2>
+      <h2>Phím tắt &amp; thao tác</h2>
       <table class="hk-table">
-        <tr><td><kbd>1</kbd> <kbd>4</kbd> <kbd>9</kbd> <kbd>0</kbd></td><td>Đổi lưới 1 / 4 / 9 / 16 khung</td></tr>
+        <tr><td><kbd>1</kbd> <kbd>4</kbd> <kbd>6</kbd> <kbd>9</kbd> <kbd>0</kbd></td><td>Đổi lưới 1 / 4 / 1+5 Hero / 9 / 16 khung</td></tr>
         <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Chuyển trang (Live) hoặc tua ±10s tức thì (Xem lại)</td></tr>
-        <tr><td><kbd>Double-click</kbd></td><td>Phóng to HD 1 khung / quay lại lưới</td></tr>
+        <tr><td><kbd>Double-click</kbd></td><td>Phóng to HD 1 khung / quay lại lưới (hoặc toàn màn hình khi Xem lại)</td></tr>
+        <tr><td><kbd>Cuộn chuột</kbd></td><td>Zoom kỹ thuật số 1×–5× trên video (kéo để di chuyển) hoặc zoom timeline</td></tr>
+        <tr><td><kbd>Kéo thả</kbd></td><td>Đổi vị trí camera giữa các ô lưới hoặc kéo từ danh sách bên trái</td></tr>
         <tr><td><kbd>Space</kbd></td><td>Phát / Tạm dừng (Xem lại)</td></tr>
         <tr><td><kbd>B</kbd></td><td>Ẩn / hiện danh sách camera bên trái</td></tr>
         <tr><td><kbd>F</kbd></td><td>Bật / tắt toàn màn hình</td></tr>
-        <tr><td><kbd>Esc</kbd></td><td>Thoát phóng to / đóng hộp thoại</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Đặt lại zoom / thoát phóng to / đóng hộp thoại</td></tr>
       </table>
       <div class="modal-actions">
         <button id="hk-close" class="pb-btn primary">Đóng</button>
@@ -214,6 +267,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=2.3"></script>
+  <script type="module" src="app.js?v=2.4"></script>
 </body>
 </html>
